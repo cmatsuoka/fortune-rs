@@ -1,144 +1,154 @@
 // An implementation of fortune(6) in Rust.
 
-extern crate getopts;
-
-use std::cmp::max;
 use std::collections::HashMap;
-use std::env;
-use std::error::Error;
-use std::ops::Deref;
-use std::thread::sleep;
+use std::process;
 use std::time::Duration;
-use getopts::{Matches, Options};
+
+use clap::Parser;
 use fortune::Fortune;
 
 mod fortune;
 
-const MIN_WAIT     : usize = 6;
+const MIN_WAIT: u64 = 6;
 const CHARS_PER_SEC: usize = 20;
-const FORTUNE_DIR  : &'static str = "/usr/share/games/fortunes";
+const FORTUNE_DIR: &str = "/usr/share/games/fortunes";
+
+#[derive(Parser)]
+#[command(name = "fortune")]
+#[command(about = "Print a random fortune")]
+#[command(args_override_self = true)]
+struct Cli {
+    /// Choose from all lists of maxims
+    #[arg(short = 'a', long)]
+    all: bool,
+
+    /// Show the cookie file from which the fortune came
+    #[arg(short = 'c', long)]
+    show_file: bool,
+
+    /// Consider all fortune files to be of equal size
+    #[arg(short = 'e', long)]
+    equal: bool,
+
+    /// Print out the list of files to be searched
+    #[arg(short = 'f', long)]
+    list_files: bool,
+
+    /// Long dictums only
+    #[arg(short = 'l', long)]
+    long: bool,
+
+    /// Print all fortunes matching the regex
+    #[arg(short = 'm', long)]
+    pattern: Option<String>,
+
+    /// Set the longest length considered short
+    #[arg(short = 'n', long, value_name = "len")]
+    short_len: Option<u32>,
+
+    /// Choose only from potentially offensive aphorisms
+    #[arg(short = 'o', long)]
+    offensive: bool,
+
+    /// Short apothegms only
+    #[arg(short = 's', long)]
+    short: bool,
+
+    /// Ignore case for -m patterns
+    #[arg(short = 'i', long)]
+    ignore_case: bool,
+
+    /// Wait before termination
+    #[arg(short = 'w', long)]
+    wait: bool,
+
+    /// File or directory paths with optional percentages (e.g., "file 50%")
+    files: Vec<String>,
+}
 
 fn main() {
+    let cli = Cli::parse();
 
-    let args: Vec<String> = env::args().collect();
-    let mut opts = Options::new();
-
-    opts.optflag("a", "", "choose from all lists of maxims");
-    opts.optflag("c", "", "show the cookie file from which the fortune came");
-    opts.optflag("e", "", "consider all fortune files to be of equal size");
-    opts.optflag("f", "", "print out the list of files to be searched");
-    opts.optflag("h", "help", "display usage information and exit");
-    opts.optflag("l", "", "long dictums only");
-    opts.optopt("m", "", "print all fortunes matching the regex", "pattern");
-    opts.optopt("n", "", "set the longest length considered short", "len");
-    opts.optflag("o", "", "choose only from potentially offensive aphorisms");
-    opts.optflag("s", "", "short apothegms only");
-    opts.optflag("i", "", "ignore case for -m patterns");
-    opts.optflag("w", "", "wait before termination");
-
-    let matches = match opts.parse(&args[1..]) {
-        Ok(m) => m,
-        Err(e) => {
-            println!("{}", e);
-            return;
-        }
-    };
-
-    if matches.opt_present("h") {
-        let brief = format!("Usage: {} [options] [[n%] file/dir]...", args[0]);
-        print!("{}", opts.usage(&brief));
-        return;
-    }
-
-    // Get file list from command line with optional percentages
     let mut filelist = HashMap::new();
-    if matches.free.is_empty() {
+    if cli.files.is_empty() {
         filelist.insert(FORTUNE_DIR.to_string(), -1.0);
     } else {
-        let mut percentage: f32 = -1.0; 
-        for mut m in matches.free.clone() {
-            if m.ends_with("%") {
-                m.pop();
-                percentage = m.parse::<f32>().unwrap(); 
+        let mut percentage: f32 = -1.0;
+        for m in &cli.files {
+            if m.ends_with('%') {
+                let num = &m[..m.len() - 1];
+                percentage = num.parse::<f32>().unwrap_or_else(|_| {
+                    eprintln!("Invalid percentage: {}", m);
+                    process::exit(1);
+                });
             } else {
-                filelist.insert(m, percentage);
+                filelist.insert(m.clone(), percentage);
                 percentage = -1.0;
             }
         }
     }
 
-    match run(filelist, matches) {
-        Ok(_) => return,
-        Err(e) => {
-            println!("Error: {}", e);
-            return;
-        }
+    if let Err(e) = run(filelist, &cli) {
+        eprintln!("Error: {}", e);
+        process::exit(1);
     }
 }
 
-fn run(list: HashMap<String, f32>, matches: Matches) -> Result<(), Box<Error>> {
+fn run(list: HashMap<String, f32>, cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
     let mut fortune = Fortune::new();
 
-    // Handle offensive fortune options before loading
-    if matches.opt_present("o") {
+    if cli.offensive {
         fortune = fortune.offensive();
     }
 
-    if matches.opt_present("a") {
+    if cli.all {
         fortune = fortune.all();
     }
 
     for (key, val) in list {
-        try!(fortune.load(&key[..], val));
+        fortune.load(&key, val)?;
     }
 
-    if matches.opt_present("e") {
+    if cli.equal {
         fortune = fortune.equal_size();
     }
 
-    fortune = try!(fortune.normalize_weights());
+    fortune = fortune.normalize_weights()?;
 
-    if matches.opt_present("f") {
+    if cli.list_files {
         fortune.print_weights();
         return Ok(());
     }
 
-    // Handle option to set the short fortune threshold
-    match matches.opt_str("n") {
-        Some(val) => {
-            fortune = fortune.short_len(val.parse()?);
-        },
-        None => (),
+    if let Some(len) = cli.short_len {
+        fortune = fortune.short_len(len);
     }
 
-    // Handle long- and short-only switch
-    if matches.opt_present("l") {
+    if cli.long {
         fortune = fortune.long_only();
     }
 
-    if matches.opt_present("s") {
+    if cli.short {
         fortune = fortune.short_only();
     }
 
-    // Print file from which the fortune came
-    if matches.opt_present("c") {
+    if cli.show_file {
         fortune = fortune.show_file();
     }
 
-    match matches.opt_str("m") {
-        Some(pat) => {
-            let mut p = pat;
-            if matches.opt_present("i") {
-                p = format!("(?i:{})", p);
-            }
-            try!(fortune.search(p.deref()))
-        },
-        None => {
-            let fort_size = try!(fortune.print());
-            if matches.opt_present("w") {
-                sleep(Duration::from_secs(max(fort_size / CHARS_PER_SEC, MIN_WAIT) as u64));
-            }
-        },
+    if let Some(pat) = &cli.pattern {
+        let pattern = if cli.ignore_case {
+            format!("(?i:{pat})")
+        } else {
+            pat.clone()
+        };
+        fortune.search(&pattern)?;
+    } else {
+        let fort_size = fortune.print()?;
+        if cli.wait {
+            let wait_time = (fort_size / CHARS_PER_SEC).max(MIN_WAIT as usize);
+            std::thread::sleep(Duration::from_secs(wait_time as u64));
+        }
     }
 
     Ok(())
