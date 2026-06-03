@@ -1,14 +1,15 @@
 [package]
 name = "fortune"
 version = "0.1.0"
+edition = "2021"
 authors = ["Claudio Matsuoka <cmatsuoka@gmail.com>"]
+license = "MIT"
 
 [dependencies]
-getopts = "0.2"
+pico-args = { version = "0.5", features = ["combined-flags", "short-space-opt", "eq-separator"] }
 byteorder = "1"
-regex = "0.2"
-rand = "0.3"
-rot13 = "0.1"
+regex = "1"
+rand = "0.8"
 
 [profile.release]
 lto = true

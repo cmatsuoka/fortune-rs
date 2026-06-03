@@ -1,49 +1,46 @@
-extern crate rand;
-extern crate regex;
-
 use std::error::Error;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path;
-use self::rand::distributions::{self, IndependentSample};
-use self::regex::Regex;
-use self::strfile::Strfile;
+
+use rand::prelude::*;
+use regex::Regex;
 
 mod strfile;
+use strfile::Strfile;
 
 // Fortune reader
 
 pub struct Fortune {
-    slen      : u32,                   // short fortune length
-    long_only : bool,                  // display only long fortunes
-    short_only: bool,                  // display only short fortunes
-    show_file : bool,                  // display the cookie file name
-    all_forts : bool,                  // allow offensive fortunes
-    offend    : bool,                  // choose only from offensive fortunes
-    jars      : Vec<strfile::Strfile>, // list of cookie files
+    slen: u32,
+    long_only: bool,
+    short_only: bool,
+    show_file: bool,
+    all_forts: bool,
+    offend: bool,
+    jars: Vec<strfile::Strfile>,
 }
 
 type Pathspec = (path::PathBuf, f32);
 
 impl Fortune {
-
     pub fn new() -> Self {
-        Fortune{
-            slen      : 160,
-            long_only : false,
+        Fortune {
+            slen: 160,
+            long_only: false,
             short_only: false,
-            show_file : false,
-            all_forts : false,
-            offend    : false,
-            jars      : Vec::new(),
+            show_file: false,
+            all_forts: false,
+            offend: false,
+            jars: Vec::new(),
         }
     }
 
     // Load cookie files metadata
-    pub fn load(&mut self, what: &str, val: f32) -> Result<(), Box<Error>> {
+    pub fn load(&mut self, what: &str, val: f32) -> Result<(), Box<dyn Error>> {
         let mut files: Vec<Pathspec> = Vec::new();
-        let md = try!(fs::metadata(what));
+        let md = fs::metadata(what)?;
 
         if md.is_dir() {
             files = add_fortune_dir(files, what, val, self.all_forts, self.offend)?;
@@ -51,8 +48,8 @@ impl Fortune {
             files = add_fortune_file(files, what, val)?;
         }
 
-        if files.len() <= 0 {
-            return Err(From::from("No fortunes found".to_string()));
+        if files.is_empty() {
+            return Err("No fortunes found".into());
         }
 
         for f in files {
@@ -114,7 +111,7 @@ impl Fortune {
     }
 
     // Normalize weights to totalize 100%
-    pub fn normalize_weights(mut self) -> Result<Self, Box<Error>> {
+    pub fn normalize_weights(mut self) -> Result<Self, Box<dyn Error>> {
         let mut total: f32 = 100.0;
 
         for cf in &self.jars {
@@ -124,7 +121,7 @@ impl Fortune {
         }
 
         if total < 0.0 {
-            return Err(From::from("percentages must be <= 100".to_string()));
+            return Err("percentages must be <= 100".into());
         }
 
         let mut w: f32 = 0.0;
@@ -143,43 +140,33 @@ impl Fortune {
     }
 
     // Choose a random cookie file weighted by its number of strings
-    fn pick_jar(&self) -> &strfile::Strfile {
+    fn pick_jar(&self, rng: &mut impl Rng) -> &strfile::Strfile {
+        let weights: Vec<f64> = self.jars.iter().map(|cf| cf.weight as f64 * 100.0).collect();
+        let distribution: rand::distributions::WeightedIndex<f64> =
+            rand::distributions::WeightedIndex::new(weights).expect("weights cannot be all zero");
 
-        let mut rng = rand::thread_rng();
-        let mut items : Vec<distributions::Weighted<&strfile::Strfile>> = Default::default();
-
-        for cf in &self.jars {
-            items.push(distributions::Weighted{
-                weight: (cf.weight * 100.0) as u32,
-                item  : cf,
-            });
-        }
-
-        let range = distributions::WeightedChoice::new(&mut items);
-
-        range.ind_sample(&mut rng)
+        let idx = distribution.sample(rng);
+        &self.jars[idx]
     }
 
     // Get a random string from a random cookie file
-    pub fn print(&self) -> Result<usize, Box<Error>> {
+    pub fn print(&self) -> Result<usize, Box<dyn Error>> {
+        let mut rng = rand::thread_rng();
         loop {
-            match self.pick_jar().print_one(self.slen, self.long_only, self.short_only, self.show_file) {
-                Ok(val) => {
-                    if val > 0 {
-                        return Ok(val);
-                    }
-                },
+            match self.pick_jar(&mut rng).print_one(self.slen, self.long_only, self.short_only, self.show_file) {
+                Ok(val) if val > 0 => return Ok(val),
+                Ok(_) => continue,
                 Err(e) => return Err(e),
             }
         }
     }
 
     // Get all strings that match a given regexp pattern
-    pub fn search(&self, pat: &str) -> Result<(), Box<Error>> {
-        let re = Regex::new(pat).unwrap();
+    pub fn search(&self, pat: &str) -> Result<(), Box<dyn Error>> {
+        let re = Regex::new(pat)?;
 
         for cf in &self.jars {
-            try!(cf.print_matches(&re, self.slen, self.long_only, self.short_only));
+            cf.print_matches(&re, self.slen, self.long_only, self.short_only)?;
         }
         Ok(())
     }
@@ -187,52 +174,62 @@ impl Fortune {
     pub fn print_weights(self) {
         for cf in self.jars {
             let info = cf.info();
-            println!(" {:6.2}% {:5} {:5} {:5} {}", cf.weight, cf.num_str(), info.1, info.2, cf.filepath());
+            println!(
+                " {:6.2}% {:5} {:5} {:5} {}",
+                cf.weight,
+                cf.num_str(),
+                info.1,
+                info.2,
+                cf.filepath()
+            );
         }
     }
 }
 
-fn add_fortune_dir(mut v: Vec<Pathspec>, dir: &str, val: f32, all_forts: bool,
-    offend: bool) -> Result<Vec<Pathspec>, io::Error> {
-
+fn add_fortune_dir(
+    mut v: Vec<Pathspec>,
+    dir: &str,
+    val: f32,
+    all_forts: bool,
+    offend: bool,
+) -> Result<Vec<Pathspec>, io::Error> {
     let mut list: Vec<path::PathBuf> = Vec::new();
 
     for entry in fs::read_dir(dir)? {
         let mut path = entry?.path();
         if path.extension().and_then(OsStr::to_str) == Some("dat") {
-            // remove file extension
-            let p = path.clone();
-            let stem = p.file_stem().unwrap();
+            let stem = path.file_stem().unwrap().to_os_string();
             let name = stem.to_str().unwrap().to_string();
 
             if all_forts || !(offend ^ name.ends_with("-o")) {
                 path.pop();
-                path.push(stem);
-                list.push(path)
+                path.push(&stem);
+                list.push(path);
             }
         }
     }
 
     let num = list.len() as f32;
-    for l in list.clone() {
+    for l in list {
         v.push((l, val / num));
     }
 
     Ok(v)
 }
 
-fn add_fortune_file(mut v: Vec<Pathspec>, name: &str, val: f32) ->
-    Result<Vec<Pathspec>, Box<Error>> {
-
+fn add_fortune_file(
+    mut v: Vec<Pathspec>,
+    name: &str,
+    val: f32,
+) -> Result<Vec<Pathspec>, Box<dyn Error>> {
     let datname = String::from(name) + ".dat";
-    let md = try!(fs::metadata(&datname));
+    let md = fs::metadata(&datname)?;
 
     if md.is_file() {
         v.push((path::PathBuf::from(name), val));
     } else {
-        return Err(From::from(format!("{}: missing strfile data file", name)));
+        return Err(format!("{}: missing strfile data file", name).into());
     }
 
     Ok(v)
 }
-
