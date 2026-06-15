@@ -1,0 +1,155 @@
+.TH FORTUNE 6 "2025-06-15" "fortune 0.1.0" "User Commands"
+.SH NAME
+fortune \- display a random quotation
+.SH SYNOPSIS
+.B fortune
+[
+.I options
+] [
+.I [percentage] file|directory
+...]
+.SH DESCRIPTION
+.B fortune
+prints a randomly selected quotation from a set of data files.  When
+invoked without arguments, it reads from the default fortune directory
+compiled into the binary.
+.PP
+Data files use the standard fortune cookie format: text entries separated by
+percent\-delimiter lines (
+.B %
+).  An accompanying index file with a
+.B .dat
+extension
+must exist for each data file to enable fast random access.
+.SH OPTIONS
+.TP
+.B \-a, \-\-all
+Select from all available fortune databases, including those marked as
+potentially offensive.
+.TP
+.B \-c, \-\-show-file
+Display the source file from which the selected fortune originated.
+.TP
+.B \-e, \-\-equal
+Treat all specified fortune files as having equal weight, regardless of
+their actual size.  Without this flag, the probability of selecting from a
+given file is proportional to its number of entries.
+.TP
+.B \-f, \-\-list-files
+Print the list of fortune files that would be searched, then exit without
+displaying a fortune.
+.TP
+.B \-h, \-\-help
+Show usage information and exit.
+.TP
+.B \-i, \-\-ignore-case
+Perform case\-insensitive matching when used with
+.BR \-m .
+.TP
+.B \-l, \-\-long
+Only select fortunes longer than the short length threshold (see
+.BR \-n ).
+.TP
+.B \-m, \-\-pattern \fIpattern\fR
+Search for and print all fortunes matching the given regular expression.
+Unlike normal operation, this prints every matching fortune rather than a
+single random one.  File names are written to standard error.  Output can
+be redirected to create a new fortune data file.
+.TP
+.B \-n, \-\-short-len \fIlength\fR
+Define the character length threshold between "short" and "long" fortunes.
+The default is 160 characters.  Used in conjunction with
+.B \-s
+or
+.BR \-l .
+.TP
+.B \-o, \-\-offensive
+Restrict selection to fortune files containing potentially offensive
+content.  Has no effect when a specific directory path is provided.
+.TP
+.B \-s, \-\-short
+Only select fortunes shorter than or equal to the short length threshold
+(see
+.BR \-n ).
+.TP
+.B \-w, \-\-wait
+Pause before exiting for a duration proportional to the length of the
+displayed fortune.  Useful when fortune is run as part of a logout
+sequence, ensuring the message remains readable.
+.SH ARGUMENTS
+.TP
+.I file|directory
+One or more fortune data files or directories containing fortune files.
+Directories must be specified as absolute paths.
+.TP
+.I percentage
+A number between 0 and 100 followed by
+.BR %
+, placed before a file or directory
+argument.  Controls the probability of selecting from that source.  For
+example:
+.PP
+.RS 4
+.nf
+fortune 70% humor 30% wisdom
+.fi
+.RE
+.PP
+selects from
+.I humor
+70% of the time and
+.I wisdom
+30% of the time.  If the
+percentages do not sum to 100, the remainder is distributed proportionally
+among unweighted arguments.
+.SH FILES
+.TP
+.I /usr/share/games/fortunes
+Default directory for non\-offensive fortunes.
+.TP
+.I /usr/share/games/fortunes/off
+Default directory for potentially offensive fortunes.
+.SH ENVIRONMENT
+No environment variables are used.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+An error occurred (invalid arguments, missing files, I/O failure, etc.).
+.SH EXAMPLES
+.RS
+.nf
+\fBPrint a random fortune:\fP
+
+ $ fortune
+
+\fBPrint only short fortunes:\fP
+
+ $ fortune \-s
+
+\fBSearch for fortunes containing a keyword:\fP
+
+ $ fortune \-m "programming"
+
+\fBShow which file each fortune comes from:\fP
+
+ $ fortune \-c
+
+\fBList all available fortune files:\fP
+
+ $ fortune \-f
+
+\fBSelect from custom fortune databases with weighted probabilities:\fP
+
+ $ fortune 80% /usr/share/games/fortunes/computers \\
+   20% /home/user/my\-fortunes
+.fi
+.RE
+.SH SEE ALSO
+.BR strfile (1)
+.SH AUTHOR
+Claudio Matsuoka
+.SH LICENSE
+MIT
