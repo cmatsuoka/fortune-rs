@@ -47,8 +47,8 @@ fortune 80% funny 20% serious
 
 ## Options
 
-|-------------------|------------------------------------------------------|
 | Flag              | Description                                          |
+|-------------------|------------------------------------------------------|
 | `-a`, `--all`         | Choose from all lists, including offensive ones      |
 | `-c`, `--show-file`   | Show which file the fortune was selected from        |
 | `-e`, `--equal`       | Treat all fortune files as equal size                |
